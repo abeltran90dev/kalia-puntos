@@ -1,9 +1,12 @@
+import { FormularioCanje } from './FormularioCanje'
 import { MisPuntos } from './MisPuntos'
+import { useCanje } from './useCanje'
 import { usePuntos } from './usePuntos'
 
 /** Pantalla con sesión abierta. Al desmontarse (fin de sesión) se pierde todo su estado. */
 export function PantallaMisPuntos() {
   const puntos = usePuntos()
+  const canje = useCanje()
 
   return (
     <>
@@ -12,6 +15,7 @@ export function PantallaMisPuntos() {
       <div role="status" aria-live="polite" className="region-viva">
         {puntos.isPending && <p className="cargando">Cargando tus puntos…</p>}
       </div>
+      {puntos.data && <FormularioCanje saldo={puntos.data.saldo_disponible} canje={canje} />}
     </>
   )
 }
