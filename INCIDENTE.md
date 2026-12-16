@@ -20,6 +20,7 @@ Fueron **dos fallas distintas** el mismo día:
 | 09:31 | L73–L74 | #07bd: `total=48 items=48`, muestra 6.500 | Sin evidencia de error |
 | 09:38 | L75–L77 | #c8f0: `total=61 items=50`, **muestra −1.500** y `TypeError ... 'vence_en'` | La página 1 trae canjes cuyas acumulaciones quedaron en la página 2: el cliente resta sin tener los lotes y busca `vence_en` en un lote que no está en la lista |
 | 09:45 | L78 | CDN `cache_hit=97% p95_ttfb_ms=140` | El portal se sirve bien |
+| 09:52:30–31 | L79–L80 | #5a77 en T-031: `total=37 items=37`, muestra **12.000** | Saldo de partida del caso: 12.000 − 5.000 − 5.000 = 2.000 (L85) |
 | 09:52:40 | L81 | #5a77 en T-031: `canje_enviado puntos=5000` | |
 | 09:52:45 | L82 | `timeout_cliente espera_ms=5000` | El cliente se rinde a los 5 s |
 | 09:52:48 | L83 | 1.er POST → **201 en 7.820 ms** | El canje **sí** se hizo (llegó tarde, dentro del corte de 10 s del gateway) |

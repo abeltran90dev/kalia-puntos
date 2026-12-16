@@ -1,5 +1,5 @@
 # Registro de decisiones — DS-FS-20261215-ukdv
-Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 23:24 (push 087e472) · Fin: <hora>
+Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 23:24 (push 087e472) · Fin: 00:12 (16-dic-2026)
 
 > Uso de IA: la planeación se hizo con Claude (chat) y la implementación con Claude Code en VS Code. Revisé y tomé cada decisión de este registro.
 
@@ -30,8 +30,8 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Alternativas consideradas:** PostgreSQL en Docker con `SELECT ... FOR UPDATE` (lo correcto para producción y varias instancias, pero agrega Docker en Windows y tiempo); EF Core (más abstracción y menos control explícito del bloqueo); lock en memoria (no sirve con varias instancias).
 - **Decisión:** SQLite en modo WAL, `BEGIN IMMEDIATE` y Dapper.
 - **Por qué:** serializa las escrituras y garantiza el invariante con cero infraestructura. El SQL explícito se puede defender línea a línea.
-- **Consecuencias y trade-offs:** un solo escritor a la vez, lo que alcanza para 1.200 canjes/min (20/s) en una instancia. Para varias instancias habría que migrar a Postgres (ver RIESGOS.md).
-- **Dónde se ve:** `Datos/`, `Endpoints/RedencionesEndpoints.cs`
+- **Consecuencias y trade-offs:** un solo escritor a la vez. Al pico del enunciado (20 canjes/s) el POST mide p97.5 de 94 ms. Bajo saturación, la espera de SQLite atendía a los escritores en desorden, lo que se corrigió con una cola ordenada (D-24). Para varias instancias habría que migrar a Postgres (R-01).
+- **Dónde se ve:** `Datos/`, `Datos/ColaEscritura.cs`, `Endpoints/RedencionesEndpoints.cs`
 
 ### D-03 Saldo calculado en el servidor desde los movimientos (FIFO por lotes)
 - **Tema:** diseño
@@ -46,7 +46,7 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Tema:** seguridad | diseño
 - **Contexto:** doble descuento del 27-nov (líneas 81–85 del log); la red tiene latencias de 6 s y cortes de 15 s.
 - **Alternativas consideradas:** deshabilitar el botón solo en el cliente (no cubre reintentos de red); deduplicar por ventana de tiempo y monto (bloquearía canjes legítimos iguales).
-- **Decisión:** encabezado obligatorio, UNIQUE `(socio_id, key)` y la respuesta guardada; 409 si cambia el cuerpo.
+- **Decisión:** encabezado obligatorio y UNIQUE `(socio_id, key)`; el reintento con la misma clave devuelve la respuesta original, que se reconstruye desde la fila del canje (D-15); 409 si cambia el cuerpo.
 - **Por qué:** garantiza el "un canje, un bono" del glosario aunque la red reintente.
 - **Consecuencias y trade-offs:** el contrato cambia (encabezado y 409). Las claves no expiran en esta versión.
 - **Dónde se ve:** `Endpoints/RedencionesEndpoints.cs`, `frontend/.../useCanje.ts`
@@ -64,7 +64,7 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Tema:** seguridad
 - **Contexto:** el token identifica al socio y las tabletas son compartidas. El contrato define 401, 403 y 404, pero responder 404 a cualquiera permitiría averiguar qué ids existen.
 - **Alternativas consideradas:** guardar el token en claro (simple, pero una fuga de la BD expone sesiones); JWT firmado (exige un emisor, que está fuera de la prueba); responder 404 antes que 403 (permite enumerar socios).
-- **Decisión:** en la BD solo se guarda el SHA-256 del token y la búsqueda se hace por hash. Orden de validación: sin token o token desconocido → 401; token de otro id → 403; 404 solo cuando el id del token no existe.
+- **Decisión:** en la BD solo se guarda el SHA-256 del token y la búsqueda se hace por hash. Orden de validación: sin token o token desconocido → 401; token de otro id → 403. El 404 no se emite en este corte: el token vive en la fila del socio, así que un token válido siempre apunta a un socio que existe (S-04).
 - **Por qué:** con un token de alta entropía, SHA-256 sin sal basta (no es una contraseña). El orden 401 → 403 → 404 no revela si existen otros socios.
 - **Consecuencias y trade-offs:** en la práctica el 404 casi nunca ocurre (un token válido apunta a un socio que existe). Los tokens no expiran porque emitirlos no hace parte de la prueba.
 - **Dónde se ve:** `Endpoints/FiltroAutenticacion.cs`
@@ -111,7 +111,13 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Alternativas consideradas:** e2e con Playwright (cubre el navegador real, pero cuesta instalación y tiempo); k6 o NBomber para rendimiento (k6 es un binario aparte en Windows; NBomber exige más código); pruebas solo unitarias (no prueban el contrato HTTP ni la concurrencia real).
 - **Decisión:** xUnit con `WebApplicationFactory` y una BD por prueba (102 pruebas, incluida la concurrencia real). Vitest + RTL con fetch simulado y reloj falso (75 pruebas). vitest-axe en 5 estados de la pantalla. autocannon (`npx`, ya está Node) para el GET. Todo con `npm test`.
 - **Por qué:** cubre cada criterio P1 con la herramienta más barata que lo prueba de verdad.
-- **Consecuencias y trade-offs:** jsdom no calcula contraste ni layout, así que el contraste y los 360 px quedan como verificación manual (README, P2). Sin e2e en navegador. autocannon no da el p95 exacto: lo acoto con el p97.5 (7 ms).
+- **Consecuencias y trade-offs:** jsdom no calcula contraste ni layout, así que el contraste y los 360 px quedan como verificación manual (README, P2). Sin e2e en navegador. autocannon no da el p95 exacto, así que lo acoto con el p90 y el p97.5. Resultados (50 conexiones, 20 s):
+  - GET con 5 movimientos: p97.5 de 7 ms.
+  - GET con 150 movimientos: p97.5 de 22 ms.
+  - POST al pico del enunciado (20/s): p97.5 de 94 ms.
+  - POST saturado (~230/s, 11 veces el pico): p90 de 275 ms y p97.5 de 323 ms, así que el p95 ≤ 300 ms **no queda demostrado** en esa condición (D-25).
+  - **Verificación manual en navegador:** la app levanta contra la API real y el canje funciona de punta a punta (saldo, bono y saldo actualizado).
+  - **No probé de forma automática:** navegadores reales, 360 px ni contraste (jsdom no los calcula), ni carga con varias instancias.
 - **Dónde se ve:** `package.json` (raíz), `backend/tests/`, `frontend/src/features/mis-puntos/pruebas/`, `docs/perf/`
 
 ### D-12 Lo que decidí no hacer
@@ -228,6 +234,42 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Consecuencias y trade-offs:** el socio debe anotar el código o mostrarlo en caja.
 - **Dónde se ve:** `InicioSimulado.tsx`, `ConfirmacionBono.tsx`
 
+### D-24 Cola de escritura ordenada antes de BEGIN IMMEDIATE
+- **Tema:** rendimiento
+- **Contexto:** al medir el POST, la espera de SQLite (`busy_timeout`) despertaba a los escritores en desorden: algunos canjes esperaban varios segundos y el p97.5 llegaba a 935 ms aun al pico del enunciado (20/s). Con la red de tienda, eso provoca timeouts y reintentos.
+- **Alternativas consideradas:** subir `busy_timeout` (no cambia el desorden); `synchronous=NORMAL` (más rápido, pero sacrifica durabilidad, ver D-25); migrar ya a Postgres (fuera del tiempo).
+- **Decisión:** `Datos/ColaEscritura.cs`, una cola en memoria (FIFO) que hace pasar a los canjes de uno en uno, en orden de llegada, antes de `BEGIN IMMEDIATE`. La transacción sigue siendo la garantía de consistencia. La cola solo ordena la espera.
+- **Por qué:** al pico pasó de 935 ms a 94 ms de p97.5, sin tocar la lógica de negocio, y API-AC-07 sigue en verde.
+- **Consecuencias y trade-offs:** la cola vale dentro de un proceso, igual que SQLite. Con varias instancias desaparece junto con SQLite (R-01).
+- **Dónde se ve:** `Datos/ColaEscritura.cs`, commit ae66144, `docs/perf/post-redenciones-pico.txt`
+
+### D-25 Mantener synchronous=FULL aunque el POST saturado no demuestre los 300 ms
+- **Tema:** rendimiento | datos
+- **Contexto:** con 50 conexiones sin pausa (~230 canjes/s, 11 veces el pico del enunciado), el p95 del POST queda entre 275 ms (p90) y 323 ms (p97.5). Con `PRAGMA synchronous=NORMAL` baja a 191 ms de p97.5.
+- **Alternativas consideradas:** adoptar `synchronous=NORMAL` (cumple la medición, pero ante un corte de luz se pueden perder canjes ya confirmados al socio con su código de bono); aceptar el resultado y planear la escala con Postgres.
+- **Decisión:** mantener la durabilidad completa. Documento que la meta no queda demostrada en saturación y que sí se cumple al pico real.
+- **Por qué:** un bono confirmado que desaparece es justo el tipo de inconsistencia que provocó el incidente y las quejas. La durabilidad pesa más que unos ms en una carga 11 veces mayor que el pico.
+- **Consecuencias y trade-offs:** el NFR del POST con 50 concurrentes sin pausa queda abierto. El plan es Postgres con bloqueo por fila (R-01, R-15).
+- **Dónde se ve:** `docs/perf/post-redenciones.txt`, README (sección de rendimiento)
+
 ## Lo que dejé fuera y por qué
+- **Tiempo:** abrí el enunciado a las 19:57 y empecé a construir a las 22:28, así que el total superó los 120 minutos. Registro las horas reales en lugar de ajustarlas. Para ganar tiempo, recorté el proceso (D-12) y no el alcance funcional.
+- **POST p95 ≤ 300 ms en saturación:** no queda demostrado con 50 conexiones sin pausa (p97.5 de 323 ms). Sí se cumple al pico del enunciado (94 ms). Elegí no sacrificar durabilidad (D-25).
+- **PostgreSQL y varias instancias:** SQLite con `BEGIN IMMEDIATE` garantiza el invariante en una instancia y no necesita infraestructura (D-02). Para producción con varias réplicas, el camino es Postgres con `SELECT … FOR UPDATE` (R-01).
+- **Pruebas e2e en navegador real (Playwright):** el costo de instalación y tiempo no cabía. Lo cubren las pruebas de componente con RTL más axe, y una verificación manual en el navegador (README, P2).
+- **Prueba automática de contraste y de 360 px:** jsdom no calcula estilos ni layout. La paleta se diseñó para 4,5:1 y queda la verificación manual con axe DevTools o Lighthouse (R-10).
+- **Expiración de tokens y de claves de idempotencia:** emitir sesiones está fuera de la prueba (S-03). Las claves se guardan sin TTL (R-03, R-04).
+- **Ciclo de vida del bono (usado o anulado en caja):** no se pide. Por eso el bono vive en el movimiento de canje (D-05) y no en su propia entidad.
+- **CSP como encabezado HTTP:** no hay servidor de producción en el corte, así que va en un `<meta>` del build (D-22, R-09).
+- **Configuración por cadena:** las reglas de Kalia (12 meses, $10 por punto, múltiplos de 500, tiendas T-001 a T-046) están en el código. El enunciado pide un solo corte vertical y no la plataforma multi-cadena (R-13).
+- **Hash de logs con HMAC:** uso SHA-256 corto, con el mismo formato que ya usa el agregador (D-07, R-11).
 
 ## Si tuviera más tiempo
+1. **Postgres + Docker Compose** con un bloqueo por socio, y la prueba API-AC-07 ejecutada también contra Postgres (R-01, R-15).
+2. **Vencimiento al final del día en hora de Bogotá,** validado con negocio y con la SIC (R-05). Es un cambio en `CalculadoraSaldo.Vencimiento` más su prueba de borde.
+3. **Conciliación previa a la migración:** saldos nuevos contra los de caja para los 310.000 socios, con movimientos de ajuste trazables (R-06).
+4. **Pruebas de carga con un historial realista** (socios Oro y Platino con 50 a 500 movimientos) y con el pico de 1.200 canjes/min. Si hiciera falta, una instantánea de lotes por socio (R-02).
+5. **Playwright + `@axe-core/playwright`** en Chrome, Edge y Firefox a 360 px, para cubrir el contraste y el layout de forma automática (R-10).
+6. **Configuración por cadena y `cadena_id`** en datos, tokens y consultas, con pruebas de aislamiento entre cadenas (R-13, R-14).
+7. **Timeout más corto en la pantalla de confirmación** del bono en las tabletas (R-07), y TTL de 24 h para las claves de idempotencia (R-03).
+8. **CSP como encabezado,** HMAC en los logs y retiro del endpoint `/movimientos` que consultaba la 1.4.2 (R-09, R-11, R-17).
