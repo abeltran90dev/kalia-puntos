@@ -13,7 +13,7 @@ public sealed class AutenticacionTests : IDisposable
 
     public void Dispose() => _api.Dispose();
 
-    public static TheoryData<string> Metodos => new() { "GET" };
+    public static TheoryData<string> Metodos => new() { "GET", "POST" };
 
     private async Task<HttpResponseMessage> Enviar(string metodo, string idSocio, AuthenticationHeaderValue? auth)
     {
@@ -76,6 +76,16 @@ public sealed class AutenticacionTests : IDisposable
         var r = await Enviar(metodo, "s-9999", new AuthenticationHeaderValue("Bearer", TokenS2002));
 
         await AssertError(r, HttpStatusCode.Forbidden, "prohibido");
+    }
+
+    [Fact]
+    public async Task API_AC_02_el_403_no_descuenta_puntos_del_socio_ajeno()
+    {
+        await Enviar("POST", "s-2001", new AuthenticationHeaderValue("Bearer", TokenS2002));
+
+        var r = await _api.Cliente(TokenS2001).GetAsync(RutaPuntosS2001);
+        using var json = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
+        Assert.Equal(5500, json.RootElement.GetProperty("saldo_disponible").GetInt32());
     }
 
     [Fact]

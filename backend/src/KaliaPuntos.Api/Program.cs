@@ -29,6 +29,7 @@ app.UseErroresJson();
 var socios = app.MapGroup("/api/v1/socios/{id}")
     .AddEndpointFilter<FiltroAutenticacion>();
 socios.MapPuntos();
+socios.MapRedenciones();
 
 app.Run();
 
