@@ -5,6 +5,7 @@ using KaliaPuntos.Api.Endpoints;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+builder.Services.AddSingleton<ColaEscritura>();
 builder.Services.AddSingleton(sp =>
     new FabricaConexiones(sp.GetRequiredService<IConfiguration>()["Datos:RutaBd"] ?? "kalia-puntos.db"));
 builder.Services.ConfigureHttpJsonOptions(o =>

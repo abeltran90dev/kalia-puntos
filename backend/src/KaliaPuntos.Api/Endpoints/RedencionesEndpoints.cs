@@ -19,7 +19,7 @@ public static class RedencionesEndpoints
     }
 
     private static async Task<IResult> CanjearAsync(
-        HttpContext http, FabricaConexiones fabrica, TimeProvider reloj, ILoggerFactory logs)
+        HttpContext http, FabricaConexiones fabrica, ColaEscritura cola, TimeProvider reloj, ILoggerFactory logs)
     {
         var log = logs.CreateLogger("KaliaPuntos.Redenciones");
         var socio = FiltroAutenticacion.SocioDe(http);
@@ -35,7 +35,8 @@ public static class RedencionesEndpoints
             return Errores.Validacion(errores);
         }
 
-        // 2. Transacción de escritura: BEGIN IMMEDIATE serializa los canjes (D-02).
+        // 2. Turno FIFO en memoria y transacción de escritura: BEGIN IMMEDIATE serializa los canjes (D-02).
+        using var turno = await cola.EntrarAsync(ct);
         await using var conexion = await fabrica.AbrirAsync(ct);
         using var tx = conexion.BeginTransaction(deferred: false);
         var ahora = reloj.GetUtcNow();
