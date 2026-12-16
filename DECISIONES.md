@@ -31,7 +31,7 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Decisión:** SQLite en modo WAL, `BEGIN IMMEDIATE` y Dapper.
 - **Por qué:** serializa las escrituras y garantiza el invariante con cero infraestructura. El SQL explícito se puede defender línea a línea.
 - **Consecuencias y trade-offs:** un solo escritor a la vez, lo que alcanza para 1.200 canjes/min (20/s) en una instancia. Para varias instancias habría que migrar a Postgres (ver RIESGOS.md).
-- **Dónde se ve:** `Datos/`, `Endpoints/Redenciones.cs`
+- **Dónde se ve:** `Datos/`, `Endpoints/RedencionesEndpoints.cs`
 
 ### D-03 Saldo calculado en el servidor desde los movimientos (FIFO por lotes)
 - **Tema:** diseño
@@ -49,7 +49,7 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Decisión:** encabezado obligatorio, UNIQUE `(socio_id, key)` y la respuesta guardada; 409 si cambia el cuerpo.
 - **Por qué:** garantiza el "un canje, un bono" del glosario aunque la red reintente.
 - **Consecuencias y trade-offs:** el contrato cambia (encabezado y 409). Las claves no expiran en esta versión.
-- **Dónde se ve:** `Endpoints/Redenciones.cs`, `frontend/.../useCanje.ts`
+- **Dónde se ve:** `Endpoints/RedencionesEndpoints.cs`, `frontend/.../useCanje.ts`
 
 ### D-05 Bono como columnas del movimiento de canje, sin entidad nueva
 - **Tema:** datos
@@ -58,7 +58,7 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Decisión:** el movimiento de tipo canje guarda `codigo_bono` (UNIQUE), `valor_bono`, `idempotency_key` y `request_hash`.
 - **Por qué:** "un canje = un bono" queda garantizado por construcción, en una sola fila y una sola escritura, y la restricción UNIQUE impide códigos repetidos.
 - **Consecuencias y trade-offs:** si mañana el bono tiene estados (usado en caja, anulado), habrá que extraerlo a su propia tabla con una migración. Hay columnas nulas en las acumulaciones.
-- **Dónde se ve:** `Datos/` (esquema), `Endpoints/Redenciones.cs`
+- **Dónde se ve:** `Datos/` (esquema), `Endpoints/RedencionesEndpoints.cs`
 
 ### D-06 Token guardado como hash SHA-256 y 404/403 sin enumeración de ids
 - **Tema:** seguridad
@@ -67,7 +67,7 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Decisión:** en la BD solo se guarda el SHA-256 del token y la búsqueda se hace por hash. Orden de validación: sin token o token desconocido → 401; token de otro id → 403; 404 solo cuando el id del token no existe.
 - **Por qué:** con un token de alta entropía, SHA-256 sin sal basta (no es una contraseña). El orden 401 → 403 → 404 no revela si existen otros socios.
 - **Consecuencias y trade-offs:** en la práctica el 404 casi nunca ocurre (un token válido apunta a un socio que existe). Los tokens no expiran porque emitirlos no hace parte de la prueba.
-- **Dónde se ve:** filtro o middleware de autenticación en `KaliaPuntos.Api`
+- **Dónde se ve:** `Endpoints/FiltroAutenticacion.cs`
 
 ### D-07 Logs con hash corto del id y sin datos sensibles (prueba que lo verifica)
 - **Tema:** seguridad | operación
@@ -87,10 +87,42 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Consecuencias y trade-offs:** si la página se recarga, el socio debe volver a abrir la sesión. Es aceptable, y hasta deseable, en una tableta compartida.
 - **Dónde se ve:** `frontend/src/features/mis-puntos/` (`useSesion`, `useInactividad`)
 
-### D-09 Timeout del cliente de 12 s con reintento usando la misma clave
-### D-10 Validación duplicada: zod en el cliente y validador en el servidor con pruebas espejo
-### D-11 Pruebas: xUnit + WebApplicationFactory, Vitest + RTL + axe, autocannon
-### D-12 No hacer: Docker, Postgres, e2e con Playwright, ADRs separados, hook spec-gate
+### D-09 Timeout del cliente de 12 s con un reintento automático usando la misma clave
+- **Tema:** rendimiento | diseño
+- **Contexto:** la red de tienda tiene latencias de hasta 6 s y cortes de hasta 15 s, y el gateway corta a los 10 s. En el incidente, el cliente se rindió a los 5 s cuando el canje ya estaba en curso (L82–L83).
+- **Alternativas consideradas:** timeout de 5 s como en la 1.4.2 (es la causa del doble envío); sin timeout (la pantalla se queda colgada indefinidamente); varios reintentos automáticos con backoff (más espera y más carga en un pico de 1.200/min).
+- **Decisión:** timeout de 12 s, mayor que los 10 s del gateway, de modo que el gateway responda antes. Ante un timeout o un fallo de red, **un** reintento automático tras 1 s con la misma `Idempotency-Key`, y después el botón "Reintentar" (misma clave). Un 5xx no se reintenta solo. Un 409 descarta la clave.
+- **Por qué:** con la idempotencia del servidor (D-04), reintentar es seguro, y el usuario no tiene que volver a presionar Canjear.
+- **Consecuencias y trade-offs:** la espera máxima sube a unos 25 s. Se muestra "Seguimos intentando con el mismo canje".
+- **Dónde se ve:** `api.ts`, `useCanje.ts`, `UI_AC_03_envio_seguro.test.tsx`
+
+### D-10 Validación duplicada con un archivo de casos espejo compartido
+- **Tema:** pruebas | diseño
+- **Contexto:** se pide validación coherente en el cliente y el servidor, que están en lenguajes distintos (D-01).
+- **Alternativas consideradas:** generar el esquema del cliente desde OpenAPI (más herramientas y tiempo); validar solo en el servidor (mala experiencia en una red lenta); duplicar sin pruebas (las reglas divergen con el tiempo).
+- **Decisión:** zod en `esquema.ts` y `ValidadorCanje` en C#. `contrato/casos-validacion.json` (20 casos con `http` y `mensaje`) se prueba en Vitest y en un `[Theory]` de xUnit contra el POST real. "Más que el saldo" responde 400 en el cliente y 422 en el servidor, y el campo `http` del archivo lo hace explícito.
+- **Por qué:** si un lado cambia una regla o un texto, la suite falla.
+- **Consecuencias y trade-offs:** las reglas siguen escritas dos veces. Los tipos JSON raros (`"1500"` como texto) solo se prueban en el servidor, porque el formulario siempre envía números.
+- **Dónde se ve:** `contrato/casos-validacion.json`, `esquema.test.ts`, `ContratoValidacionTests`
+
+### D-11 Estrategia de pruebas
+- **Tema:** pruebas
+- **Contexto:** pruebas automáticas con un solo comando, más una medición de rendimiento y una revisión de accesibilidad, en 120 minutos.
+- **Alternativas consideradas:** e2e con Playwright (cubre el navegador real, pero cuesta instalación y tiempo); k6 o NBomber para rendimiento (k6 es un binario aparte en Windows; NBomber exige más código); pruebas solo unitarias (no prueban el contrato HTTP ni la concurrencia real).
+- **Decisión:** xUnit con `WebApplicationFactory` y una BD por prueba (102 pruebas, incluida la concurrencia real). Vitest + RTL con fetch simulado y reloj falso (75 pruebas). vitest-axe en 5 estados de la pantalla. autocannon (`npx`, ya está Node) para el GET. Todo con `npm test`.
+- **Por qué:** cubre cada criterio P1 con la herramienta más barata que lo prueba de verdad.
+- **Consecuencias y trade-offs:** jsdom no calcula contraste ni layout, así que el contraste y los 360 px quedan como verificación manual (README, P2). Sin e2e en navegador. autocannon no da el p95 exacto: lo acoto con el p97.5 (7 ms).
+- **Dónde se ve:** `package.json` (raíz), `backend/tests/`, `frontend/src/features/mis-puntos/pruebas/`, `docs/perf/`
+
+### D-12 Lo que decidí no hacer
+- **Tema:** proceso
+- **Contexto:** la prueba dura 120 minutos y el enunciado dice explícitamente que no se esperan despliegue, autenticación real ni más endpoints.
+- **Alternativas consideradas:** replicar completo mi flujo SDD anterior (5 subagentes, hook `spec-gate`, ADRs MADR separados); Docker Compose con Postgres.
+- **Decisión:** SDD liviano: `CLAUDE.md` + una sola `SPEC.md` con criterios Gherkin + prompts por fase versionados en `docs/prompts/` + este registro en lugar de ADRs. Sin Docker, Postgres ni Playwright.
+- **Por qué:** el enunciado evalúa la solución y DECISIONES.md. Los ADRs duplicarían este registro, y el hook y los subagentes consumen tiempo sin mejorar lo evaluado.
+- **Consecuencias y trade-offs:** hay menos controles automáticos del proceso (nada impide escribir código sin spec), lo que se compensa con commits trazables a los criterios. Postgres queda como recomendación en RIESGOS.md (R-01).
+- **Dónde se ve:** `CLAUDE.md`, `docs/SPEC.md`, `docs/prompts/`
+
 
 ### D-13 oxlint con jsx-a11y en lugar de ESLint
 - **Tema:** pruebas | stack
@@ -117,7 +149,7 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Decisión:** el código, el valor y la fecha salen de la fila del canje. El saldo de ese momento se recalcula con los movimientos hasta ese canje. Un 422 no consume la clave.
 - **Por qué:** todo se deriva de la fuente de verdad (los movimientos), en coherencia con D-03, y no hay columnas nuevas.
 - **Consecuencias y trade-offs:** el reintento cuesta un recálculo. Las claves no expiran.
-- **Dónde se ve:** `Endpoints/Redenciones.cs`, pruebas `API_AC_06_*`
+- **Dónde se ve:** `Endpoints/RedencionesEndpoints.cs`, pruebas `API_AC_06_*`
 
 ### D-16 Reglas de borde de la calculadora y formato de fechas
 - **Tema:** datos
@@ -131,7 +163,7 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
   - Las fechas se guardan como texto ISO UTC de ancho fijo (7 decimales), para que el orden del texto coincida con el cronológico y el índice `(socio_id, fecha)` sirva.
 - **Por qué:** son reglas deterministas, cada una con su prueba unitaria. Así la explicación ante la SIC es la suite de pruebas.
 - **Consecuencias y trade-offs:** si negocio define otro borde, cambia una comparación y su prueba.
-- **Dónde se ve:** `Dominio/CalculadoraSaldo.cs` y sus 11 pruebas
+- **Dónde se ve:** `Dominio/CalculadoraSaldo.cs` y sus 12 pruebas
 
 ### D-17 Generación del código de bono
 - **Tema:** seguridad
@@ -150,6 +182,51 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 2
 - **Por qué:** cumple la sección 6 y se puede rastrear el origen de cada movimiento.
 - **Consecuencias y trade-offs:** se pierden los logs informativos del framework.
 - **Dónde se ve:** `appsettings.json`, `Datos/`
+
+### D-19 Después de un 201 o un 422, el cliente vuelve a pedir el saldo
+- **Tema:** diseño
+- **Contexto:** el 201 trae `saldo_disponible` pero no el nuevo `proximo_vencimiento`. Además, otro dispositivo (web o tableta) pudo haber cambiado el saldo.
+- **Alternativas consideradas:** calcular el próximo vencimiento en el cliente (repite el error de la 1.4.2); agregar `proximo_vencimiento` al 201 (cambia el contrato).
+- **Decisión:** `setQueryData` aplica de inmediato el saldo del 201 y además se vuelve a pedir el GET. Ante un 422, también se vuelve a pedir el GET.
+- **Por qué:** el servidor es la única fuente del saldo y del vencimiento.
+- **Consecuencias y trade-offs:** un GET más por canje, que es barato (p97.5 de 7 ms).
+- **Dónde se ve:** `useCanje.ts`, `UI_AC_04`, `UI_AC_05`
+
+### D-20 Las respuestas de la API también se validan con zod
+- **Tema:** diseño | seguridad
+- **Contexto:** un cambio del servidor o un proxy intermedio podría devolver una forma inesperada, como el `undefined.vence_en` del incidente (L77).
+- **Alternativas consideradas:** confiar en los tipos de TypeScript (no existen en ejecución); validar a mano (más código y menos claro).
+- **Decisión:** toda respuesta se valida con zod. Una que no cumple el contrato se trata como error del servidor, con "Reintentar".
+- **Por qué:** la pantalla nunca muestra un saldo armado a partir de datos incompletos.
+- **Consecuencias y trade-offs:** un cambio legítimo del contrato exige actualizar el esquema.
+- **Dónde se ve:** `api.ts`, `UI_AC_01` (respuesta que no cumple el contrato)
+
+### D-21 Accesibilidad y foco
+- **Tema:** diseño
+- **Contexto:** WCAG 2.2 AA, tabletas táctiles y pantallas desde 360 px.
+- **Alternativas consideradas:** una librería de componentes accesibles (más peso y otro estilo que aprender); dejar el foco en el lugar por defecto (el lector de pantalla no anuncia los cambios).
+- **Decisión:** HTML semántico. Una región `role="status"` para la carga y la confirmación, `role="alert"` para los errores, `aria-invalid` + `aria-describedby` en los campos. El foco va al h2 de la confirmación, al primer campo inválido, al campo de puntos tras "Hacer otro canje" y al título del inicio tras cerrar la sesión. Botones de 44 px.
+- **Por qué:** cada cambio de estado se anuncia y se puede manejar con teclado o lector de pantalla.
+- **Consecuencias y trade-offs:** oxlint sugiere `<output>` en lugar de `role="status"`. Mantengo `role="status"` porque es más compatible con los lectores de pantalla.
+- **Dónde se ve:** componentes de `mis-puntos/`, `UI_AC_07_accesibilidad.test.tsx`
+
+### D-22 CSP en el build y fetch sin caché ni credenciales
+- **Tema:** seguridad
+- **Contexto:** sin scripts de terceros y sin datos del socio en el dispositivo.
+- **Alternativas consideradas:** CSP como encabezado HTTP (lo correcto, pero no hay servidor de producción en el corte); no tener CSP.
+- **Decisión:** CSP en un `<meta>` inyectado solo en el build (`csp.ts`, `apply: 'build'`), para no romper el HMR de desarrollo. El `fetch` va con `cache: 'no-store'` y `credentials: 'omit'`, y se aborta si la pantalla se desmonta.
+- **Por qué:** bloquea scripts externos y evita respuestas guardadas en la caché del navegador.
+- **Consecuencias y trade-offs:** `frame-ancestors` no tiene efecto en un `<meta>`. En producción debe ir también como encabezado (R-09).
+- **Dónde se ve:** `frontend/csp.ts`, `api.ts`, `UI_AC_07` (prueba de la CSP)
+
+### D-23 Sesión simulada con tokens en InicioSimulado y sin botón de copiar el bono
+- **Tema:** seguridad | diseño
+- **Contexto:** emitir sesiones está fuera de alcance (S-03), y el bono es al portador en una tableta compartida.
+- **Alternativas consideradas:** un campo para pegar el token (incómodo y deja el token en el portapapeles); un botón "Copiar código" (cómodo, pero el código queda en el portapapeles de un dispositivo compartido).
+- **Decisión:** `InicioSimulado.tsx` simula al emisor con 3 botones que solo muestran el id. La confirmación muestra el código en grande sin opción de copiar.
+- **Por qué:** en pantalla no aparecen nombres ni tokens antes de abrir la sesión, y el bono no queda en el dispositivo.
+- **Consecuencias y trade-offs:** el socio debe anotar el código o mostrarlo en caja.
+- **Dónde se ve:** `InicioSimulado.tsx`, `ConfirmacionBono.tsx`
 
 ## Lo que dejé fuera y por qué
 
