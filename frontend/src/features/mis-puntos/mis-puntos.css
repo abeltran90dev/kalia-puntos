@@ -1,0 +1,268 @@
+/*
+ * Paleta con contraste AA sobre blanco:
+ *   texto #1a1a1a (17:1) · secundario #4a4a4a (8,9:1) · primario #0b5cad (6,6:1, también texto blanco sobre él)
+ *   error #a4161a (7,9:1) · éxito #1e6b34 (6,6:1)
+ */
+:root {
+  --texto: #1a1a1a;
+  --texto-secundario: #4a4a4a;
+  --primario: #0b5cad;
+  --primario-oscuro: #08457f;
+  --error: #a4161a;
+  --error-fondo: #fdecec;
+  --exito: #1e6b34;
+  --exito-fondo: #e9f5ec;
+  --borde: #6b6b6b; /* 5,3:1: bordes de campos visibles (1.4.11) */
+  --fondo-tarjeta: #ffffff;
+  --fondo: #f3f4f6;
+}
+
+body {
+  background: var(--fondo);
+  color: var(--texto);
+}
+
+.app {
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 0 1rem 2rem;
+}
+
+.barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 0;
+}
+
+.marca {
+  font-weight: 700;
+  font-size: 1.125rem;
+}
+
+.contenido {
+  display: grid;
+  gap: 1rem;
+}
+
+.tarjeta {
+  background: var(--fondo-tarjeta);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  min-width: 0;
+}
+
+h1,
+h2 {
+  margin: 0 0 0.75rem;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: 1.75rem;
+}
+
+h2 {
+  font-size: 1.375rem;
+}
+
+p {
+  margin: 0 0 0.75rem;
+}
+
+.socio-nombre {
+  font-size: 1.125rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.socio-nivel {
+  color: var(--texto-secundario);
+}
+
+.resumen {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.resumen dt {
+  color: var(--texto-secundario);
+  font-size: 0.9375rem;
+}
+
+.resumen dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.resumen .saldo {
+  font-size: 2rem;
+  color: var(--primario);
+}
+
+/* Formulario */
+.campo {
+  display: grid;
+  gap: 0.375rem;
+  margin-bottom: 1rem;
+}
+
+.campo label {
+  font-weight: 600;
+}
+
+.campo .ayuda {
+  color: var(--texto-secundario);
+  font-size: 0.9375rem;
+  margin: 0;
+}
+
+.campo input,
+.campo select {
+  font: inherit;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--borde);
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--texto);
+  width: 100%;
+  min-width: 0;
+}
+
+.campo [aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+.error-campo {
+  color: var(--error);
+  font-weight: 600;
+  margin: 0;
+}
+
+/* Botones: objetivo táctil de 44 px (2.5.8 pide 24 como mínimo). */
+.boton {
+  font: inherit;
+  font-weight: 600;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 1.25rem;
+  border-radius: 0.5rem;
+  border: 2px solid var(--primario);
+  background: var(--primario);
+  color: #fff;
+  cursor: pointer;
+}
+
+.boton:hover:not(:disabled) {
+  background: var(--primario-oscuro);
+  border-color: var(--primario-oscuro);
+}
+
+.boton:disabled {
+  cursor: progress;
+  opacity: 0.75;
+}
+
+.boton-secundario {
+  background: #fff;
+  color: var(--primario);
+}
+
+.boton-secundario:hover:not(:disabled) {
+  background: #e8f0fa;
+  color: var(--primario-oscuro);
+}
+
+.boton-bloque {
+  width: 100%;
+}
+
+/* Foco siempre visible (2.4.7 / 2.4.11). */
+:focus-visible {
+  outline: 3px solid var(--primario);
+  outline-offset: 3px;
+}
+
+h1:focus,
+h2:focus {
+  outline: none;
+}
+
+h1:focus-visible,
+h2:focus-visible {
+  outline: 3px solid var(--primario);
+}
+
+.lista-socios {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.lista-socios .boton {
+  width: 100%;
+}
+
+/* Avisos */
+.aviso {
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  border-left: 6px solid;
+}
+
+.aviso-error {
+  background: var(--error-fondo);
+  border-color: var(--error);
+}
+
+.aviso-error p {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.region-viva:empty {
+  display: none;
+}
+
+.cargando {
+  color: var(--texto-secundario);
+}
+
+/* Confirmación */
+.confirmacion {
+  border-top: 6px solid var(--exito);
+}
+
+.codigo-bono {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: clamp(1.75rem, 8vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  background: var(--exito-fondo);
+  color: var(--texto);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  margin-bottom: 0.75rem;
+}
+
+.valor-bono {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--exito);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .boton {
+    transition: background-color 120ms ease;
+  }
+}

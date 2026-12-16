@@ -1,9 +1,5 @@
-function App() {
-  return (
-    <main>
-      <h1>Mis puntos</h1>
-    </main>
-  )
-}
+import { AppMisPuntos } from './features/mis-puntos/AppMisPuntos'
 
-export default App
+export default function App() {
+  return <AppMisPuntos />
+}
