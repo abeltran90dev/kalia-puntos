@@ -7,22 +7,29 @@ type Errores = Partial<Record<Campo, string>>
 
 const REINTENTABLES = ['timeout', 'red', 'servidor']
 
-export function FormularioCanje({ saldo, canje }: { saldo: number; canje: EstadoCanje }) {
+type Props = { saldo: number; canje: EstadoCanje; enfocarAlMontar: boolean }
+
+export function FormularioCanje({ saldo, canje, enfocarAlMontar }: Props) {
   const id = useId()
   const [puntosTexto, setPuntosTexto] = useState('')
   const [tienda, setTienda] = useState('')
-  const [errores, setErrores] = useState<Errores>({})
+  const [erroresCliente, setErroresCliente] = useState<Errores>({})
+  /** Campos editados después del último envío: su error del servidor ya no aplica. */
+  const [editados, setEditados] = useState<ReadonlySet<Campo>>(new Set())
   const refs = { puntos: useRef<HTMLInputElement>(null), tienda: useRef<HTMLSelectElement>(null) }
+
+  useEffect(() => {
+    if (enfocarAlMontar) refs.puntos.current?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al montar
+  }, [])
 
   // Los 400 del servidor se muestran junto a su campo, igual que los del cliente.
   const errorServidor = canje.error?.error
-  useEffect(() => {
-    if (errorServidor?.tipo !== 'validacion') return
-    const deServidor: Errores = {}
+  const errores: Errores = { ...erroresCliente }
+  if (errorServidor?.tipo === 'validacion') {
     for (const e of errorServidor.errores)
-      if (e.campo === 'puntos' || e.campo === 'tienda') deServidor[e.campo] = e.mensaje
-    setErrores(deServidor)
-  }, [errorServidor])
+      if ((e.campo === 'puntos' || e.campo === 'tienda') && !editados.has(e.campo)) errores[e.campo] ??= e.mensaje
+  }
 
   const enfocarPrimerError = (e: Errores) => {
     if (e.puntos) refs.puntos.current?.focus()
@@ -40,15 +47,23 @@ export function FormularioCanje({ saldo, canje }: { saldo: number; canje: Estado
         const campo = issue.path[0] as Campo
         nuevos[campo] ??= issue.message
       }
-      setErrores(nuevos)
+      setErroresCliente(nuevos)
       enfocarPrimerError(nuevos)
       return
     }
-    setErrores({})
+    setErroresCliente({})
+    setEditados(new Set())
     canje.enviar(resultado.data)
   }
 
-  const limpiarError = (campo: Campo) => setErrores(({ [campo]: _, ...resto }) => resto)
+  const limpiarError = (campo: Campo) => {
+    setErroresCliente((previos) => {
+      const copia = { ...previos }
+      delete copia[campo]
+      return copia
+    })
+    setEditados((previos) => new Set(previos).add(campo))
+  }
 
   const ids = {
     puntos: `${id}-puntos`,
