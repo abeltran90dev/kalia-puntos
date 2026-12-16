@@ -40,9 +40,32 @@ public static class RedencionesEndpoints
         using var tx = conexion.BeginTransaction(deferred: false);
         var ahora = reloj.GetUtcNow();
 
-        // 4. Saldo calculado dentro de la transacción.
+        // 3. Idempotencia (D-04): la clave ya usada devuelve la misma respuesta o 409 si cambió el cuerpo.
+        var previo = await RepositorioPuntos.BuscarCanjePorClaveAsync(conexion, tx, socio.Id, solicitud.IdempotencyKey);
+        if (previo is not null)
+        {
+            if (!string.Equals(previo.RequestHash, solicitud.HashCuerpo, StringComparison.Ordinal))
+            {
+                log.LogWarning("idempotencia_conflicto soc={Soc}", soc);
+                return Errores.Respuesta(StatusCodes.Status409Conflict, "idempotencia_conflicto",
+                    "Esta solicitud de canje ya se usó con otros datos. Inicia un canje nuevo.");
+            }
+
+            log.LogInformation("canje_repetido soc={Soc} puntos={Puntos}", soc, previo.Puntos);
+            return Results.Json(await ReconstruirRespuestaAsync(conexion, tx, socio.Id, previo),
+                statusCode: StatusCodes.Status201Created);
+        }
+
+        // 4. Saldo calculado dentro de la transacción: si no alcanza, 422 sin escribir nada.
         var movimientos = await RepositorioPuntos.CargarMovimientosAsync(conexion, tx, socio.Id);
         var saldo = CalculadoraSaldo.Calcular(movimientos, ahora).SaldoDisponible;
+        if (solicitud.Puntos > saldo)
+        {
+            log.LogInformation("canje_rechazado soc={Soc} solicitados={Solicitados} disponibles={Disponibles} motivo=saldo_insuficiente",
+                soc, solicitud.Puntos, saldo);
+            return Errores.Respuesta(StatusCodes.Status422UnprocessableEntity, "saldo_insuficiente",
+                $"No tienes puntos suficientes. Tu saldo disponible es {saldo.ToString("N0", Formato.Colombia)} puntos.");
+        }
 
         // 5. Insertar el canje con su bono (R6).
         var valor = GeneradorBono.Valor(solicitud.Puntos);
@@ -58,6 +81,19 @@ public static class RedencionesEndpoints
         // 6. 201.
         return Results.Json(new CanjeRespuesta(codigo, valor, solicitud.Puntos, saldoFinal, ahora),
             statusCode: StatusCodes.Status201Created);
+    }
+
+    /// <summary>
+    /// Reconstruye la respuesta original sin guardarla aparte: el saldo de entonces es el que da la
+    /// calculadora con los movimientos hasta ese canje (id ≤ previo.Id) y su misma fecha.
+    /// </summary>
+    private static async Task<CanjeRespuesta> ReconstruirRespuestaAsync(
+        SqliteConnection conexion, SqliteTransaction tx, string socioId, FilaCanje previo)
+    {
+        var emitido = FormatoFecha.DesdeTexto(previo.Fecha);
+        var hastaEntonces = await RepositorioPuntos.CargarMovimientosAsync(conexion, tx, socioId, previo.Id);
+        var saldoEntonces = CalculadoraSaldo.Calcular(hastaEntonces, emitido).SaldoDisponible;
+        return new CanjeRespuesta(previo.CodigoBono, previo.ValorBono, checked((int)previo.Puntos), saldoEntonces, emitido);
     }
 
     private static async Task<(long Id, string Codigo)> InsertarConCodigoUnicoAsync(
