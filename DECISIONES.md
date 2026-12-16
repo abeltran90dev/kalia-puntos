@@ -1,5 +1,5 @@
 # Registro de decisiones — DS-FS-20261215-ukdv
-Inicio: <7:57 PM> (trabajo de construcción desde las 22:28) · Fin de la Parte 1: <hora> · Fin: <hora>
+Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: <hora> · Fin: <hora>
 
 > Uso de IA: la planeación se hizo con Claude (chat) y la implementación con Claude Code en VS Code. Revisé y tomé cada decisión de este registro.
 
@@ -52,9 +52,41 @@ Inicio: <7:57 PM> (trabajo de construcción desde las 22:28) · Fin de la Parte 
 - **Dónde se ve:** `Endpoints/Redenciones.cs`, `frontend/.../useCanje.ts`
 
 ### D-05 Bono como columnas del movimiento de canje, sin entidad nueva
+- **Tema:** datos
+- **Contexto:** el enunciado limita la prueba a 2 entidades (socio y movimiento) y pide que cada canje descuente una sola vez y emita un solo bono.
+- **Alternativas consideradas:** una tabla `bonos` aparte con FK al canje (modelo más limpio si el bono tuviera su propio ciclo de vida, como redimido o anulado, pero suma una entidad no pedida y una segunda escritura que debe ser atómica); guardar el bono en un servicio externo (fuera de alcance).
+- **Decisión:** el movimiento de tipo canje guarda `codigo_bono` (UNIQUE), `valor_bono`, `idempotency_key` y `request_hash`.
+- **Por qué:** "un canje = un bono" queda garantizado por construcción, en una sola fila y una sola escritura, y la restricción UNIQUE impide códigos repetidos.
+- **Consecuencias y trade-offs:** si mañana el bono tiene estados (usado en caja, anulado), habrá que extraerlo a su propia tabla con una migración. Hay columnas nulas en las acumulaciones.
+- **Dónde se ve:** `Datos/` (esquema), `Endpoints/Redenciones.cs`
+
 ### D-06 Token guardado como hash SHA-256 y 404/403 sin enumeración de ids
+- **Tema:** seguridad
+- **Contexto:** el token identifica al socio y las tabletas son compartidas. El contrato define 401, 403 y 404, pero responder 404 a cualquiera permitiría averiguar qué ids existen.
+- **Alternativas consideradas:** guardar el token en claro (simple, pero una fuga de la BD expone sesiones); JWT firmado (exige un emisor, que está fuera de la prueba); responder 404 antes que 403 (permite enumerar socios).
+- **Decisión:** en la BD solo se guarda el SHA-256 del token y la búsqueda se hace por hash. Orden de validación: sin token o token desconocido → 401; token de otro id → 403; 404 solo cuando el id del token no existe.
+- **Por qué:** con un token de alta entropía, SHA-256 sin sal basta (no es una contraseña). El orden 401 → 403 → 404 no revela si existen otros socios.
+- **Consecuencias y trade-offs:** en la práctica el 404 casi nunca ocurre (un token válido apunta a un socio que existe). Los tokens no expiran porque emitirlos no hace parte de la prueba.
+- **Dónde se ve:** filtro o middleware de autenticación en `KaliaPuntos.Api`
+
 ### D-07 Logs con hash corto del id y sin datos sensibles (prueba que lo verifica)
+- **Tema:** seguridad | operación
+- **Contexto:** la sección 6 prohíbe tokens, códigos de bono y datos personales en los registros (Ley 1581). Al mismo tiempo, para analizar un incidente hay que poder correlacionar eventos de un mismo socio, como hace `soc=#4e1a` en los logs del 27-nov.
+- **Alternativas consideradas:** loguear el id en claro (correlación fácil, pero es un identificador personal); no loguear nada del socio (no se puede reconstruir un incidente); revisar manualmente (no escala y se olvida).
+- **Decisión:** se loguea `soc=#xxxx` (4 caracteres hex del SHA-256 del id), más códigos de resultado y tiempos. Nunca token, bono, nombre, cédula ni celular. API-AC-08 captura los logs con un `ILoggerProvider` de prueba y falla si aparece alguno.
+- **Por qué:** es el mismo formato que ya usa el agregador y la prueba convierte la regla en algo verificable, no en una buena intención.
+- **Consecuencias y trade-offs:** 4 hex son 65.536 valores, así que hay colisiones entre 310.000 socios. Sirve para correlacionar dentro de una ventana de tiempo, no como identificador. Con más tiempo usaría un HMAC con clave para que el hash no se pueda revertir con un diccionario de ids.
+- **Dónde se ve:** endpoints, prueba `API_AC_08_*`
+
 ### D-08 Frontend: estado solo en memoria, timeout de inactividad de 2 min y limpieza de la caché de Query
+- **Tema:** seguridad | diseño
+- **Contexto:** las tabletas son compartidas. Al terminar, o tras 2 minutos sin uso, no debe quedar nada del socio en el dispositivo (sesión, saldo ni bono).
+- **Alternativas consideradas:** sessionStorage (sobrevive a recargas, pero queda en el dispositivo y otro socio podría verlo en la misma pestaña); una cookie httpOnly con expiración (requiere un emisor de sesión y cambia el contrato Bearer); confiar en que el socio cierre la pestaña (es justo lo que no pasa en tienda).
+- **Decisión:** el token, el saldo y el bono viven solo en el estado de React y en la caché de TanStack Query. "Terminar" y el temporizador de inactividad (eventos pointer y teclado, 120 s) llaman a una única función `terminarSesion()`, que hace `queryClient.clear()`, borra el estado y vuelve al inicio. El GET se pide con `gcTime: 0` y las respuestas traen `Cache-Control: no-store` para que el navegador tampoco guarde nada.
+- **Por qué:** lo que nunca se escribe en almacenamiento persistente no hay que borrarlo. Una sola función de limpieza evita que algún camino olvide un dato.
+- **Consecuencias y trade-offs:** si la página se recarga, el socio debe volver a abrir la sesión. Es aceptable, y hasta deseable, en una tableta compartida.
+- **Dónde se ve:** `frontend/src/features/mis-puntos/` (`useSesion`, `useInactividad`)
+
 ### D-09 Timeout del cliente de 12 s con reintento usando la misma clave
 ### D-10 Validación duplicada: zod en el cliente y validador en el servidor con pruebas espejo
 ### D-11 Pruebas: xUnit + WebApplicationFactory, Vitest + RTL + axe, autocannon
