@@ -19,11 +19,13 @@ public sealed class FabricaApi : WebApplicationFactory<Program>
     public static readonly DateTimeOffset AhoraInicial = new(2026, 12, 15, 15, 0, 0, TimeSpan.Zero);
 
     public FakeTimeProvider Reloj { get; } = new(AhoraInicial);
+    private readonly TimeProvider? _relojPersonalizado;
     public LogsCapturados Logs { get; } = new();
     public string RutaBd { get; }
 
-    public FabricaApi(string? rutaBd = null)
+    public FabricaApi(string? rutaBd = null, TimeProvider? reloj = null)
     {
+        _relojPersonalizado = reloj;
         RutaBd = rutaBd ?? Path.Combine(Path.GetTempPath(), $"kalia-test-{Guid.NewGuid():N}.db");
     }
 
@@ -31,7 +33,7 @@ public sealed class FabricaApi : WebApplicationFactory<Program>
     {
         builder.UseSetting("Datos:RutaBd", RutaBd);
         builder.ConfigureLogging(l => l.AddProvider(Logs));
-        builder.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(Reloj));
+        builder.ConfigureTestServices(s => s.AddSingleton(_relojPersonalizado ?? Reloj));
     }
 
     public HttpClient Cliente(string? token = null)
