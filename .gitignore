@@ -1,0 +1,17 @@
+# .NET
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# Node
+node_modules/
+dist/
+
+# Datos y registros locales
+*.db
+*.db-shm
+*.db-wal
+*.jsonl
+*.log
