@@ -7,6 +7,10 @@
     "test": "dotnet test backend && npm --prefix frontend run test -- --run",
     "dev:api": "dotnet run --project backend/src/KaliaPuntos.Api --launch-profile http",
     "dev:web": "npm --prefix frontend run dev",
-    "perf": "npx --yes autocannon -c 50 -d 20 --latency -H \"Authorization: Bearer ses_8Hk2Lm4Qp7Rt9Vx1Nb6c\" http://127.0.0.1:5080/api/v1/socios/s-2001/puntos"
+    "perf": "npx --yes autocannon -c 50 -d 20 --latency -H \"Authorization: Bearer ses_8Hk2Lm4Qp7Rt9Vx1Nb6c\" http://127.0.0.1:5080/api/v1/socios/s-2001/puntos",
+    "perf:historial": "node scripts/perf-historial.mjs"
+  },
+  "devDependencies": {
+    "autocannon": "^9.0.0"
   }
 }

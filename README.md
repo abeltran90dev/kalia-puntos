@@ -54,7 +54,41 @@ dotnet run -c Release --project backend/src/KaliaPuntos.Api --launch-profile htt
 npm run perf      # autocannon, 50 conexiones, 20 s sobre el GET de s-2001
 ```
 
-Último resultado: [docs/perf/get-puntos.txt](docs/perf/get-puntos.txt).
+Medición con historial realista y del POST (todo automático, no hace falta levantar la API):
+
+```powershell
+npm run perf:historial
+```
+
+Compila la API en Release y la levanta en `127.0.0.1:5081` sobre una **BD temporal** (`Datos__RutaBd` en la carpeta
+temporal del sistema, que se borra al terminar). Ahí crea 50 socios sintéticos (`s-9001`…`s-9050`) con 150 movimientos
+cada uno; la semilla del enunciado no cambia. Después mide el GET de `s-9001` y el POST con una `Idempotency-Key`
+distinta por solicitud, contra socios sintéticos al azar.
+
+### Resultados (50 conexiones, 20 s; i5-10300H, Windows 11)
+
+autocannon no reporta el p95: se compara el p97.5 (p95 ≤ p97.5) y se da el p90 como cota inferior.
+
+| Medición | p90 | p97.5 | Meta (p95) | Resultado | Salida |
+|---|---|---|---|---|---|
+| GET, s-2001 (5 movimientos) | 4 ms | 7 ms | ≤ 200 ms | Cumple | [get-puntos.txt](docs/perf/get-puntos.txt) |
+| GET, socio con 150 movimientos | 16 ms | 22 ms | ≤ 200 ms | Cumple | [get-puntos-historial-150.txt](docs/perf/get-puntos-historial-150.txt) |
+| POST saturado (50 conexiones sin pausa, ~230 canjes/s) | 275 ms | 323 ms | ≤ 300 ms | **No demostrado**: el p95 está entre 275 y 323 ms | [post-redenciones.txt](docs/perf/post-redenciones.txt) |
+| POST al pico del enunciado (1.200 canjes/min = 20/s) | 75 ms | 94 ms | ≤ 300 ms | Cumple | [post-redenciones-pico.txt](docs/perf/post-redenciones-pico.txt) |
+
+El POST saturado es unas 11 veces el pico de la sección 6. Todas las escrituras pasan por un solo escritor de SQLite
+(`BEGIN IMMEDIATE`, D-02): con 50 solicitudes en cola y unos 4,4 ms por commit, la espera ronda los 220 ms.
+
+Mediciones exploratorias del POST saturado (no son la configuración entregada):
+
+| Variante | p97.5 | Máx | Canjes en 20 s |
+|---|---|---|---|
+| Sin cola en memoria (solo `busy_timeout`) | 457–670 ms | 6,3–9,5 s | ~3.950 |
+| **Con cola FIFO en memoria (entregada)** | 323 ms | 366 ms | 4.568 |
+| Cola + `PRAGMA synchronous=NORMAL` | 191 ms | 279 ms | 10.241 |
+
+`synchronous=NORMAL` en WAL cumple la meta, pero ante un corte de energía puede perder los últimos canjes ya confirmados
+al socio (un 201 con un bono que luego no existe). Por eso no se adoptó sin una decisión explícita; ver RIESGOS R-02.
 
 ## Tokens de ejemplo
 
