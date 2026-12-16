@@ -1,0 +1,25 @@
+{
+  "descripcion": "Casos espejo de validación del canje (D-10). Los prueban esquema.ts (Vitest) y POST /redenciones (xUnit). saldo elige el socio semilla: 5500 = s-2001, 2500 = s-2003, 800 = s-2002. http es la respuesta esperada del servidor; mensaje, el texto que deben mostrar ambos lados.",
+  "casos": [
+    { "nombre": "minimo exacto en web", "puntos": 1000, "tienda": "web", "saldo": 5500, "valido": true, "http": 201 },
+    { "nombre": "multiplo de 500 en tienda", "puntos": 1500, "tienda": "T-031", "saldo": 5500, "valido": true, "http": 201 },
+    { "nombre": "todo el saldo en la ultima tienda", "puntos": 5500, "tienda": "T-046", "saldo": 5500, "valido": true, "http": 201 },
+    { "nombre": "todo el saldo de s-2003 en la primera tienda", "puntos": 2500, "tienda": "T-001", "saldo": 2500, "valido": true, "http": 201 },
+    { "nombre": "menor que el minimo", "puntos": 500, "tienda": "web", "saldo": 5500, "valido": false, "campo": "puntos", "http": 400, "mensaje": "El mínimo para canjear es 1.000 puntos." },
+    { "nombre": "cero", "puntos": 0, "tienda": "web", "saldo": 5500, "valido": false, "campo": "puntos", "http": 400, "mensaje": "El mínimo para canjear es 1.000 puntos." },
+    { "nombre": "negativo", "puntos": -1000, "tienda": "web", "saldo": 5500, "valido": false, "campo": "puntos", "http": 400, "mensaje": "El mínimo para canjear es 1.000 puntos." },
+    { "nombre": "no multiplo de 500", "puntos": 1200, "tienda": "web", "saldo": 5500, "valido": false, "campo": "puntos", "http": 400, "mensaje": "Los puntos deben ser múltiplos de 500." },
+    { "nombre": "no multiplo de 500 alto", "puntos": 1750, "tienda": "T-012", "saldo": 5500, "valido": false, "campo": "puntos", "http": 400, "mensaje": "Los puntos deben ser múltiplos de 500." },
+    { "nombre": "decimal", "puntos": 1500.5, "tienda": "web", "saldo": 5500, "valido": false, "campo": "puntos", "http": 400, "mensaje": "Los puntos deben ser un número entero." },
+    { "nombre": "fuera de rango entero", "puntos": 99999999999, "tienda": "web", "saldo": 5500, "valido": false, "campo": "puntos", "http": 400, "mensaje": "Los puntos deben ser un número entero." },
+    { "nombre": "puntos ausentes", "puntos": null, "tienda": "web", "saldo": 5500, "valido": false, "campo": "puntos", "http": 400, "mensaje": "Ingresa los puntos que quieres canjear." },
+    { "nombre": "mas que el saldo", "puntos": 6000, "tienda": "web", "saldo": 5500, "valido": false, "campo": "puntos", "http": 422, "mensaje": "No tienes puntos suficientes. Tu saldo disponible es 5.500 puntos." },
+    { "nombre": "minimo mayor que un saldo pequeno", "puntos": 1000, "tienda": "web", "saldo": 800, "valido": false, "campo": "puntos", "http": 422, "mensaje": "No tienes puntos suficientes. Tu saldo disponible es 800 puntos." },
+    { "nombre": "puntos vencidos no cuentan", "puntos": 3000, "tienda": "T-007", "saldo": 2500, "valido": false, "campo": "puntos", "http": 422, "mensaje": "No tienes puntos suficientes. Tu saldo disponible es 2.500 puntos." },
+    { "nombre": "tienda 47 no existe", "puntos": 1500, "tienda": "T-047", "saldo": 5500, "valido": false, "campo": "tienda", "http": 400, "mensaje": "La tienda debe ser de T-001 a T-046 o web." },
+    { "nombre": "tienda 000 no existe", "puntos": 1500, "tienda": "T-000", "saldo": 5500, "valido": false, "campo": "tienda", "http": 400, "mensaje": "La tienda debe ser de T-001 a T-046 o web." },
+    { "nombre": "web en mayusculas", "puntos": 1500, "tienda": "WEB", "saldo": 5500, "valido": false, "campo": "tienda", "http": 400, "mensaje": "La tienda debe ser de T-001 a T-046 o web." },
+    { "nombre": "tienda vacia", "puntos": 1500, "tienda": "", "saldo": 5500, "valido": false, "campo": "tienda", "http": 400, "mensaje": "Elige la tienda donde usarás el bono o web." },
+    { "nombre": "tienda ausente", "puntos": 1500, "tienda": null, "saldo": 5500, "valido": false, "campo": "tienda", "http": 400, "mensaje": "Elige la tienda donde usarás el bono o web." }
+  ]
+}
