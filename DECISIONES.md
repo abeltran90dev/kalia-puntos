@@ -1,5 +1,5 @@
 # Registro de decisiones — DS-FS-20261215-ukdv
-Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: <hora> · Fin: <hora>
+Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: 23:24 (push 087e472) · Fin: <hora>
 
 > Uso de IA: la planeación se hizo con Claude (chat) y la implementación con Claude Code en VS Code. Revisé y tomé cada decisión de este registro.
 
@@ -9,7 +9,7 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: <
 | S-01 | "Vence 12 meses después" = `fecha.AddMonths(12)` | El glosario habla de meses, no de 365 días | Cambia una línea en `CalculadoraSaldo`; las pruebas de borde lo detectan |
 | S-02 | Los canjes históricos se reproducen FIFO sobre los lotes vigentes en la fecha de cada canje | Es la regla del glosario aplicada al pasado; explica la pregunta de la SIC | Si el sistema anterior guardaba el lote consumido, se usaría ese dato |
 | S-03 | El emisor de sesión entrega `{id, token}` al abrir la pantalla | Emitir tokens está fuera de la prueba y no se pueden agregar endpoints | Con solo el token haría falta un endpoint `/sesion` |
-| S-04 | 404 solo cuando el token es del mismo id pero el socio no existe; si no, 403 | Así no se puede enumerar qué ids existen | Cambia el orden de las validaciones en el filtro de autenticación |
+| S-04 | Cualquier token que no corresponda al id pedido responde 403, y el 404 no se emite: el token vive en la fila del socio, así que "token válido de un socio inexistente" no puede ocurrir | Así no se puede averiguar qué ids existen | Con un emisor de sesión externo (token válido de un socio borrado) se emitiría 404 después de validar el token |
 | S-05 | El cliente puede reintentar un POST si reutiliza la misma Idempotency-Key | La red de las tiendas tiene cortes de hasta 15 s | — |
 
 ## Decisiones
@@ -91,6 +91,65 @@ Inicio: 19:57 (trabajo de construcción desde las 22:28) · Fin de la Parte 1: <
 ### D-10 Validación duplicada: zod en el cliente y validador en el servidor con pruebas espejo
 ### D-11 Pruebas: xUnit + WebApplicationFactory, Vitest + RTL + axe, autocannon
 ### D-12 No hacer: Docker, Postgres, e2e con Playwright, ADRs separados, hook spec-gate
+
+### D-13 oxlint con jsx-a11y en lugar de ESLint
+- **Tema:** pruebas | stack
+- **Contexto:** la plantilla de Vite 2026 trae oxlint. Se necesita revisión estática de accesibilidad.
+- **Alternativas consideradas:** ESLint con eslint-plugin-jsx-a11y (más maduro y con más reglas, pero exige migrar la configuración y cuesta tiempo); no tener linter de accesibilidad (solo axe, que únicamente revisa lo que se renderiza).
+- **Decisión:** oxlint con el plugin `jsx-a11y` activado en `.oxlintrc.json`. Quité el paquete de ESLint que había quedado sin usar.
+- **Por qué:** viene en la plantilla y es mucho más rápido. Junto con axe en las pruebas cubre accesibilidad estática y en ejecución.
+- **Consecuencias y trade-offs:** algunas reglas de jsx-a11y aún no existen en oxlint.
+- **Dónde se ve:** `frontend/.oxlintrc.json`, commit aa410da
+
+### D-14 La autenticación va antes que la validación, y forma del 400
+- **Tema:** seguridad | diseño
+- **Contexto:** hay que definir qué responder cuando una solicitud tiene a la vez token inválido y cuerpo inválido, y cómo devolver varios errores.
+- **Alternativas consideradas:** validar primero (le da a un anónimo información sobre las reglas del contrato); devolver solo el primer error (el formulario tendría que reintentar campo por campo).
+- **Decisión:** 401 y 403 se responden antes que el 400. El 400 trae `codigo: "validacion"`, `mensaje` y `errores[]` con todos los campos a la vez. Un JSON mal formado se reporta con el campo `cuerpo`. Un cuerpo de más de 4 KB es inválido. El 401 lleva `WWW-Authenticate: Bearer` y el token admite como máximo 256 caracteres.
+- **Por qué:** no se procesa nada de quien no está autenticado, y el cuerpo sigue el formato general `{codigo, mensaje}` que exige el contrato.
+- **Consecuencias y trade-offs:** el 400 agrega `codigo` y `mensaje` a lo que pide el contrato. Es compatible.
+- **Dónde se ve:** `Endpoints/`, pruebas `API_AC_02_*`, `API_AC_04_*`
+
+### D-15 El reintento idempotente reconstruye la respuesta en lugar de guardarla
+- **Tema:** datos | diseño
+- **Contexto:** con la misma `Idempotency-Key`, el reintento debe devolver exactamente lo mismo que la primera vez.
+- **Alternativas consideradas:** guardar el JSON de la respuesta en una columna (simple, pero duplica datos y agrega otra columna al movimiento); una tabla de claves de idempotencia con TTL (una entidad más, fuera de alcance).
+- **Decisión:** el código, el valor y la fecha salen de la fila del canje. El saldo de ese momento se recalcula con los movimientos hasta ese canje. Un 422 no consume la clave.
+- **Por qué:** todo se deriva de la fuente de verdad (los movimientos), en coherencia con D-03, y no hay columnas nuevas.
+- **Consecuencias y trade-offs:** el reintento cuesta un recálculo. Las claves no expiran.
+- **Dónde se ve:** `Endpoints/Redenciones.cs`, pruebas `API_AC_06_*`
+
+### D-16 Reglas de borde de la calculadora y formato de fechas
+- **Tema:** datos
+- **Contexto:** el glosario no define los casos límite, y la SIC pide explicar cómo se calcula el saldo.
+- **Alternativas consideradas:** usar `ahora <= vence` como vigente (da un día más de gracia); dejar deuda cuando un canje histórico supera el saldo (saldo negativo, que el enunciado prohíbe); guardar las fechas como enteros epoch (se ordenan bien, pero no se pueden leer al auditar).
+- **Decisión:**
+  - Vigente si `ahora < vence`.
+  - Si una acumulación y un canje tienen el mismo instante, primero va la acumulación y luego se desempata por id.
+  - Un canje histórico mayor que el saldo de su fecha no deja deuda.
+  - Las fechas futuras se ignoran.
+  - Las fechas se guardan como texto ISO UTC de ancho fijo (7 decimales), para que el orden del texto coincida con el cronológico y el índice `(socio_id, fecha)` sirva.
+- **Por qué:** son reglas deterministas, cada una con su prueba unitaria. Así la explicación ante la SIC es la suite de pruebas.
+- **Consecuencias y trade-offs:** si negocio define otro borde, cambia una comparación y su prueba.
+- **Dónde se ve:** `Dominio/CalculadoraSaldo.cs` y sus 11 pruebas
+
+### D-17 Generación del código de bono
+- **Tema:** seguridad
+- **Contexto:** quien tenga el código puede usar el bono, así que no debe ser predecible.
+- **Alternativas consideradas:** GUID recortado (sesgado y con caracteres ambiguos); un consecutivo (predecible).
+- **Decisión:** `RandomNumberGenerator` sobre un alfabeto de 32 símbolos sin ambiguos, sin sesgo de módulo: 50 bits por código. UNIQUE en la BD y hasta 3 reintentos ante una colisión, dentro de la misma transacción.
+- **Por qué:** es impredecible y fácil de dictar en caja.
+- **Consecuencias y trade-offs:** con 50 bits, la probabilidad de colisión es despreciable a esta escala.
+- **Dónde se ve:** generador de bonos y sus pruebas (10.000 códigos sin repetir)
+
+### D-18 Niveles de log y datos semilla
+- **Tema:** operación | seguridad
+- **Contexto:** el log de entrada de ASP.NET incluye la ruta real con el id del socio.
+- **Alternativas consideradas:** dejarlo en Information (filtra el id en claro); un middleware que reescriba las rutas (más código).
+- **Decisión:** `Microsoft.AspNetCore` en Warning. Un log propio por solicitud con la plantilla de la ruta y `soc=#xxxx`. En la semilla, `origen="compra"` con `tienda` separada, `sistema-anterior` para los canjes históricos y `api-v1` para los nuevos. La BD se ubica con `Datos__RutaBd`.
+- **Por qué:** cumple la sección 6 y se puede rastrear el origen de cada movimiento.
+- **Consecuencias y trade-offs:** se pierden los logs informativos del framework.
+- **Dónde se ve:** `appsettings.json`, `Datos/`
 
 ## Lo que dejé fuera y por qué
 
